@@ -281,11 +281,11 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     # computer's localhost. A malformed proxy environment (for example a
     # bracketed IPv6 entry in NO_PROXY, which httpx rejects) must not crash
     # doctor: loopback checks still run, remote ones report not checked.
-    try:
-        remote_c = httpx.AsyncClient(timeout=0.5, transport=transport)
-    except Exception:
-        remote_c = None
     async with httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c:
+        try:
+            remote_c = httpx.AsyncClient(timeout=0.5, transport=transport)
+        except Exception:
+            remote_c = None
         try:
             for vendor in ("ollama", "lmstudio", "vllm"):
                 try:
@@ -485,7 +485,8 @@ def doctor_fixes(
             "export OPENROUTER_API_KEY=... and then run freefall --text with your request "
             "(the default model is OpenRouter; FREEFALL_PROVIDER picks another, "
             "FREEFALL_DECIDER=local avoids needing a second key). "
-            "Or start Ollama for a local model. Offline demo, no key: freefall demo"
+            "Or start Ollama for a local model. Offline demo, no key: freefall demo "
+            "(the fake:demo model)"
         )
     elif not usable:
         fixes.append(
@@ -735,7 +736,7 @@ def cmd_doctor(args) -> int:
                 failed_pings.append(spec)
     point_line, point_fix = pointer_check(cfg)
     print(f"Pointer lane: {point_line}")
-    if sys.platform.startswith("linux"):
+    if sys.platform.startswith("linux") and cfg.stt != "whisper-local":
         voice_line, voice_fix = "not in the Linux client yet (text only, --text)", None
     else:
         voice_line, voice_fix = voice_check(cfg)
