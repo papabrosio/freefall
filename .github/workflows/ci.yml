@@ -138,11 +138,17 @@ jobs:
           done
 
   # The Linux client's real backends against a virtual display, and the
-  # AppImage build (never uploaded). Linux only, so no make target.
+  # AppImage + .deb builds (never uploaded). Linux only, so no make target.
+  # 24.04 is the build/glibc floor; 26.04 is the primary Kubuntu target
+  # (KDE Plasma Wayland), so the .deb must install and run there too.
   linux-e2e:
-    name: linux-e2e
-    runs-on: ubuntu-latest
+    name: linux-e2e-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -171,7 +177,22 @@ jobs:
       - name: Wayland capture build (PipeWire)
         run: cargo build --locked --manifest-path clients/Cargo.toml -p freefall-linux --features pipewire
       - name: AppImage with the bundled brain (built, never uploaded)
-        run: clients/linux/packaging/build-appimage.sh
+        run: bash clients/linux/packaging/build-appimage.sh
+      - name: AppImage answers --help and runs the offline demo
+        run: |
+          chmod +x .scratch/appimage/Freefall-x86_64.AppImage
+          .scratch/appimage/Freefall-x86_64.AppImage --appimage-extract-and-run --help
+          .scratch/appimage/Freefall-x86_64.AppImage --appimage-extract-and-run demo
+      - name: .deb for Ubuntu/Kubuntu, checked from the extracted tree
+        run: |
+          bash clients/linux/packaging/build-deb.sh
+          bash clients/linux/packaging/check-deb.sh
+      - name: .deb installs with apt and the installed command works
+        run: |
+          sudo apt-get install -y ./.scratch/deb/Freefall-linux-amd64.deb
+          freefall --help
+          freefall demo
+          freefall doctor
 
   swift:
     name: swift

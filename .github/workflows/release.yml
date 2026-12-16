@@ -1,10 +1,12 @@
-# On a v* tag: build the downloads whose build scripts are in the tree, then
-# a DRAFT release with them, SHA256SUMS, an SBOM and build provenance
-# attestations. Never publishes: a maintainer reads the draft and publishes it.
-#   Freefall-macOS.dmg              scripts/build_dmg.sh, checked by scripts/check_dmg.sh
+# On a v* tag: build the Linux downloads and publish a release with them,
+# SHA256SUMS, an SBOM (when the dependency graph is available) and build
+# provenance attestations. This fork's releases are Linux-first
+# (Kubuntu/Ubuntu); macOS and Windows downloads come from upstream.
 #   Freefall-linux-x86_64.AppImage  clients/linux/packaging/build-appimage.sh
-#   Freefall-windows-x64.msi        clients/windows/packaging/build-msi.ps1 (bundles the
-#                                   pinned python.org embeddable Python, signed by the PSF)
+#   Freefall-linux-amd64.deb        clients/linux/packaging/build-deb.sh,
+#                                   checked by clients/linux/packaging/check-deb.sh
+# The dmg and msi jobs below still build-check those packages, but they do
+# not block or join the Linux release.
 # The DMG is ad-hoc signed until the signing secrets exist in the `release`
 # environment (MACOS_CERT_P12 as base64, MACOS_CERT_PASSWORD, MACOS_SIGN_ID);
 # notarization runs only when NOTARY_KEY (the .p8 text), NOTARY_KEY_ID and
@@ -14,6 +16,14 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Manual dispatch creates the tag (at the dispatched commit) and the
+  # release in one go, for maintainers without a local checkout.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create and publish, e.g. v0.2.1"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -28,6 +38,7 @@ env:
 jobs:
   dmg:
     name: dmg
+    if: github.ref_type == 'tag'
     runs-on: macos-latest
     timeout-minutes: 90
     # The signing and notary secrets live in this environment only (Settings,
@@ -100,9 +111,11 @@ jobs:
           rm -f "$RUNNER_TEMP/notary.p8"
           if [ -f "$RUNNER_TEMP/signing.keychain-db" ]; then security delete-keychain "$RUNNER_TEMP/signing.keychain-db"; fi
 
-  appimage:
-    name: appimage
-    runs-on: ubuntu-latest
+  linux:
+    name: linux-packages
+    # Built on 24.04 so the glibc floor stays there; the same packages
+    # install and run on 26.04 (checked in CI's linux-e2e matrix).
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -111,7 +124,7 @@ jobs:
       - name: Is the AppImage build in this tree?
         id: has
         run: |
-          if [ -x clients/linux/packaging/build-appimage.sh ]; then echo "appimage=true" >> "$GITHUB_OUTPUT"
+          if [ -f clients/linux/packaging/build-appimage.sh ]; then echo "appimage=true" >> "$GITHUB_OUTPUT"
           else echo "appimage=false" >> "$GITHUB_OUTPUT"; echo "::notice::no AppImage build script: no AppImage in this release"; fi
       - name: System packages (PipeWire headers, clang)
         if: steps.has.outputs.appimage == 'true'
@@ -126,22 +139,51 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
-      - name: Build the AppImage
+      - name: Tag and tree versions agree
+        if: steps.has.outputs.appimage == 'true'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          python3 - "$TAG" <<'PY'
+          import pathlib, re, sys
+          tag = sys.argv[1]
+          assert re.fullmatch(r"v\d+\.\d+\.\d+", tag), f"tag {tag} is not vMAJOR.MINOR.PATCH"
+          want = tag[1:]
+          got = {
+              "pyproject.toml": re.search(r'^version = "([^"]+)"', pathlib.Path("pyproject.toml").read_text(), re.M).group(1),
+              "src/freefall/__init__.py": re.search(r'__version__ = "([^"]+)"', pathlib.Path("src/freefall/__init__.py").read_text()).group(1),
+              "clients/Cargo.toml": re.search(r'^version = "([^"]+)"', pathlib.Path("clients/Cargo.toml").read_text(), re.M).group(1),
+          }
+          bad = {k: v for k, v in got.items() if v != want}
+          assert not bad, f"tag {tag} but versions are {bad}"
+          assert pathlib.Path(f"docs/release-notes/{tag}.md").is_file(), f"no docs/release-notes/{tag}.md"
+          print(f"versions agree: {tag}")
+          PY
+      - name: Build the AppImage and the .deb, and check both
         if: steps.has.outputs.appimage == 'true'
         run: |
-          clients/linux/packaging/build-appimage.sh
+          bash clients/linux/packaging/build-appimage.sh
+          bash clients/linux/packaging/build-deb.sh
+          bash clients/linux/packaging/check-deb.sh
+          chmod +x .scratch/appimage/Freefall-x86_64.AppImage
+          .scratch/appimage/Freefall-x86_64.AppImage --appimage-extract-and-run --help
+          .scratch/appimage/Freefall-x86_64.AppImage --appimage-extract-and-run demo
           mkdir -p out
           cp .scratch/appimage/Freefall-x86_64.AppImage out/Freefall-linux-x86_64.AppImage
+          cp .scratch/deb/Freefall-linux-amd64.deb out/Freefall-linux-amd64.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: steps.has.outputs.appimage == 'true'
         with:
-          name: release-appimage
-          path: out/Freefall-linux-x86_64.AppImage
+          name: release-linux
+          path: |
+            out/Freefall-linux-x86_64.AppImage
+            out/Freefall-linux-amd64.deb
           if-no-files-found: error
           retention-days: 7
 
   msi:
     name: msi
+    if: github.ref_type == 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -159,7 +201,7 @@ jobs:
       - name: Build the MSI
         shell: pwsh
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)') { throw "tag $env:TAG is not vMAJOR.MINOR.PATCH" }
           $version = $Matches[1]
@@ -176,13 +218,13 @@ jobs:
           retention-days: 7
 
   release:
-    name: draft-release
-    needs: [dmg, appimage, msi]
+    name: publish-release
+    needs: [linux]
     if: ${{ !cancelled() && !failure() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write       # the draft release
+      contents: write       # the published release
       id-token: write       # provenance signing
       attestations: write   # provenance storage
     steps:
@@ -193,12 +235,11 @@ jobs:
       # images) never goes near a release.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          pattern: release-*
+          name: release-linux
           path: dist
-          merge-multiple: true
       - name: Homebrew cask with this version and the DMG's SHA-256 (when the cask is in the tree)
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           mkdir -p dist
           if [ -f packaging/homebrew/freefall.rb ] && [ -f dist/Freefall-macOS.dmg ]; then
@@ -211,7 +252,11 @@ jobs:
       - name: SBOM (SPDX, from the dependency graph)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > dist/freefall-sbom.spdx.json
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/dependency-graph/sbom" --jq .sbom > dist/freefall-sbom.spdx.json; then
+            rm -f dist/freefall-sbom.spdx.json
+            echo "::notice::no SBOM: dependency graph unavailable for this repository"
+          fi
       - name: SHA256SUMS
         working-directory: dist
         run: |
@@ -225,22 +270,37 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: dist/*
-      - name: Draft release (never published here)
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        # Uploads only into a draft: a release that is already published is never changed.
+          TAG: ${{ inputs.tag || github.ref_name }}
+        # Publishes the Linux release. A release that is already published is
+        # never changed; a leftover draft is completed and then published.
         # The notes are docs/release-notes/<tag>.md when the tree has it (written
         # for the release), else GitHub's generated list of merged pull requests.
         run: |
           notes="docs/release-notes/$TAG.md"
-          if [ -f "$notes" ]; then how=(--notes-file "$notes"); else how=(--generate-notes); fi
+          [ -f "$notes" ] || { echo "::error::no $notes; refusing to publish generated notes"; exit 1; }
           d=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
           case "$d" in
             true)
               gh release upload "$TAG" dist/* --clobber
-              if [ -f "$notes" ]; then gh release edit "$TAG" --notes-file "$notes"; fi
+              gh release edit "$TAG" --notes-file "$notes"
               ;;
-            none) gh release create "$TAG" dist/* --draft --verify-tag "${how[@]}" --title "Freefall $TAG" ;;
+            none) gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --notes-file "$notes" --title "Freefall $TAG" ;;
             *) echo "::error::$TAG is already published; not uploading"; exit 1 ;;
           esac
+          # Verify the draft carries exactly the files we checked, then
+          # publish. Only this fork auto-publishes; elsewhere the verified
+          # draft is left for a maintainer.
+          want=$(cd dist && ls | sort)
+          got=$(gh release view "$TAG" --json assets --jq '.assets[].name' | sort)
+          if [ "$want" != "$got" ]; then
+            echo "::error::draft assets differ from dist/:"; echo "want: $want"; echo "got: $got"; exit 1
+          fi
+          if [ "$GITHUB_REPOSITORY" = "papabrosio/freefall" ]; then
+            gh release edit "$TAG" --draft=false
+            echo "published $TAG"
+          else
+            echo "::notice::verified draft left unpublished outside papabrosio/freefall"
+          fi
