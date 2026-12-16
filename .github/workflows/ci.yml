@@ -190,9 +190,12 @@ jobs:
       - name: .deb installs with apt and the installed command works
         run: |
           sudo apt-get install -y ./.scratch/deb/Freefall-linux-amd64.deb
-          freefall --help
-          freefall demo
-          freefall doctor
+          # /usr/bin/freefall by path: the pip-installed brain earlier in
+          # this job also provides a `freefall` command earlier on PATH,
+          # and it has no demo subcommand.
+          /usr/bin/freefall --help
+          /usr/bin/freefall demo
+          /usr/bin/freefall doctor
 
   swift:
     name: swift

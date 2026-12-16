@@ -293,7 +293,7 @@ jobs:
           # Verify the draft carries exactly the files we checked, then
           # publish. Only this fork auto-publishes; elsewhere the verified
           # draft is left for a maintainer.
-          want=$(cd dist && ls | sort)
+          want=$(find dist -maxdepth 1 -type f -printf '%f\n' | sort)
           got=$(gh release view "$TAG" --json assets --jq '.assets[].name' | sort)
           if [ "$want" != "$got" ]; then
             echo "::error::draft assets differ from dist/:"; echo "want: $want"; echo "got: $got"; exit 1
