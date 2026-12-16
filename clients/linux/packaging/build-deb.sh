@@ -97,6 +97,9 @@ gzip -9cn "$ROOT/docs/release-notes/v$VERSION.md" > "$STAGE/usr/share/doc/freefa
   || echo "freefall ($VERSION) unstable; urgency=medium" | gzip -9cn > "$STAGE/usr/share/doc/freefall/changelog.gz"
 
 INSTALLED_KB=$(du -sk "$STAGE/usr" | cut -f1)
+# Recommends is only the GTK portal backend: stock Kubuntu already ships
+# xdg-desktop-portal-kde, and recommending it would make apt pull the
+# Plasma stack onto GNOME machines (and CI runners) that lack any backend.
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: freefall
 Version: $VERSION
@@ -106,7 +109,7 @@ Architecture: amd64
 Maintainer: papabrosio <papabrosio@users.noreply.github.com>
 Installed-Size: $INSTALLED_KB
 Depends: libc6 (>= 2.39), libpipewire-0.3-0t64 | libpipewire-0.3-0, dbus-user-session | dbus, xdg-desktop-portal, pipewire, wireplumber, at-spi2-core, ca-certificates
-Recommends: xdg-desktop-portal-kde | xdg-desktop-portal-gnome | xdg-desktop-portal-wlr | xdg-desktop-portal-hyprland, xdg-desktop-portal-gtk
+Recommends: xdg-desktop-portal-gtk
 Homepage: https://github.com/papabrosio/freefall
 Description: Computer-use agent for Kubuntu/Ubuntu (KDE Plasma Wayland first)
  Freefall sees your screen and acts on it when you ask, by text, with the

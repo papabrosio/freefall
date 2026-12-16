@@ -1,0 +1,6 @@
+# actionlint 1.7.12 predates the ubuntu-26.04 hosted runner label; the
+# runner exists (the linux-e2e matrix runs on it), so declare the label
+# here until the pinned actionlint knows it natively.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

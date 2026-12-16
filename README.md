@@ -96,7 +96,7 @@ Config lives in `~/.config/freefall/config.toml` (provider, decider and friends;
 ### Linux troubleshooting
 
 - **Check your session:** `echo $XDG_SESSION_TYPE $XDG_CURRENT_DESKTOP` should say `wayland KDE` on Kubuntu 26.04. Run Freefall from your graphical login, not SSH or a TTY.
-- **No picker, black screen, or “no frame from the compositor”:** you need the KDE portal backend, not just the GTK one: `sudo apt install xdg-desktop-portal xdg-desktop-portal-kde pipewire wireplumber`, then check `systemctl --user status pipewire wireplumber xdg-desktop-portal`. The `.deb` already depends/recommends these.
+- **No picker, black screen, or “no frame from the compositor”:** you need the KDE portal backend, not just the GTK one: `sudo apt install xdg-desktop-portal xdg-desktop-portal-kde pipewire wireplumber`, then check `systemctl --user status pipewire wireplumber xdg-desktop-portal`. The `.deb` already depends on the portal, PipeWire and WirePlumber; stock Kubuntu ships the KDE backend.
 - **“Background mode needs a way to stop the agent”:** the Super+Esc stop shortcut did not bind. Look in System Settings > Shortcuts, confirm `XDG_CURRENT_DESKTOP=KDE`, and make sure `ai.freefall.app.desktop` is installed (the `.deb` installs it). Dry-run and guide still work meanwhile.
 - **Empty element list in Private mode:** install `at-spi2-core` (the `.deb` depends on it), start Freefall first, then restart the target app so it exposes its accessibility tree.
 - **AppImage will not start:** `libpipewire-0.3.so.0: cannot open` means `sudo apt install libpipewire-0.3-0t64`. A `libfuse.so.2` error means an old FUSE setup: run it with `--appimage-extract-and-run`, or `sudo apt install libfuse2t64` (that is the package name on Ubuntu/Kubuntu 24.04 and 26.04).
