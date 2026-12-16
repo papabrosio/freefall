@@ -132,6 +132,16 @@ pub fn user_monitor(mut monitor: ChannelMonitor) -> UserMonitor {
 /// Linux backends (Linux only).
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Help and version are successes, not errors: exit 0, stdout.
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{}", runner::USAGE);
+        println!("\nOn Linux, `freefall demo` runs an offline demo and `freefall doctor` checks your setup.");
+        return 0;
+    }
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("freefall-linux {}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
     let a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {

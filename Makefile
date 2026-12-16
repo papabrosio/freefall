@@ -74,7 +74,7 @@ clean:
 # .venv for tests only.
 CLIENTS := clients/Cargo.toml
 
-.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux
+.PHONY: venv test-all test-brain test-protocol test-gate-parity test-lines-parity test-clients test-windows check-windows test-linux test-macos build-clients check-linux e2e-linux appimage-linux deb-linux check-deb-linux
 
 # The Windows backends type-check from any OS: `rustup target add
 # x86_64-pc-windows-msvc` for the pinned toolchain first (no linker needed).
@@ -147,7 +147,16 @@ e2e-linux: venv
 
 # Linux x86_64 only: builds .scratch/appimage/Freefall-x86_64.AppImage. Never publishes.
 appimage-linux:
-	clients/linux/packaging/build-appimage.sh
+	bash clients/linux/packaging/build-appimage.sh
+
+# Linux x86_64 only: builds .scratch/deb/Freefall-linux-amd64.deb for
+# Ubuntu/Kubuntu 24.04 and 26.04, reusing the AppImage's bundled tree.
+# Never publishes. Build on 24.04 to keep the glibc floor there.
+deb-linux:
+	bash clients/linux/packaging/build-deb.sh
+
+check-deb-linux:
+	bash clients/linux/packaging/check-deb.sh
 
 test-macos:
 	app/scripts/test.sh

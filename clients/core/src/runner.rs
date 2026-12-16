@@ -69,8 +69,21 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+pub const USAGE: &str = "\
+usage: freefall [--text TEXT] [--mode dry-run|background|guide] [--private NAME]
+                [--brain URL] [--seconds N] [--fake]
+
+  --text TEXT     what to do; without it, only check the brain connection
+  --mode MODE     dry-run (default: plan only, click nothing), background
+                  (act through accessibility, pointer untouched) or guide
+                  (explain and point, never act). Drive is not available
+                  in this headless client yet.
+  --private NAME  share only that app's windows (NAME or pid:N)
+  --brain URL     brain WebSocket (default ws://127.0.0.1:8765/v1/session)
+  --seconds N     stop after N seconds (default 30)
+  --fake          fake screen and input: nothing is captured or touched
+  -h, --help      this help
+  --version       print the version";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {

@@ -162,9 +162,51 @@ def _perm_checks_macos() -> list[tuple[str, str, str]]:
     return rows
 
 
+def _perm_checks_linux() -> list[tuple[str, str, str]]:
+    """Linux: no TCC prompts. Wayland capture is a portal picker each run;
+    report the session and the pieces the client needs (KDE Plasma on
+    Kubuntu is the primary target, X11 also works)."""
+    session = os.environ.get("XDG_SESSION_TYPE", "").strip().lower()
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").strip()
+    if not session:
+        session = "wayland" if os.environ.get("WAYLAND_DISPLAY") else "x11" if os.environ.get("DISPLAY") else ""
+    rows = [
+        (
+            "Session",
+            session or "none found",
+            f"{desktop or 'unknown desktop'}; "
+            + (
+                "Wayland: the portal asks which screen/window to share each run"
+                if session == "wayland"
+                else "X11: full-screen and Private capture, Esc twice stops"
+                if session == "x11"
+                else "run Freefall from a graphical login, not SSH/TTY"
+            ),
+        )
+    ]
+    if session == "wayland":
+        backend = "xdg-desktop-portal-kde" if "KDE" in desktop.upper() else "your desktop's portal backend"
+        rows.append(("Screen sharing", "portal picker", f"needs xdg-desktop-portal + {backend} + PipeWire"))
+        rows.append(("Stop shortcut", "portal", "Super+Esc, confirmed in the compositor dialog"))
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    pipewire = bool(runtime) and os.path.exists(os.path.join(runtime, "pipewire-0"))
+    rows.append(
+        (
+            "PipeWire",
+            "ok" if pipewire else "not found",
+            "Wayland frames" if session == "wayland" else "not needed on X11",
+        )
+    )
+    rows.append(("AT-SPI", "accessibility", "Private/Background modes; needs at-spi2-core"))
+    rows.append(("Microphone", "not in this build", "Linux client is text-only for now; type with --text"))
+    return rows
+
+
 def _perm_checks() -> list[tuple[str, str, str]]:
     if sys.platform == "win32":
         return _perm_checks_windows()
+    if sys.platform.startswith("linux"):
+        return _perm_checks_linux()
     return _perm_checks_macos()
 
 
@@ -235,23 +277,34 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
     import httpx
 
     out = []
-    # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this Mac's localhost.
-    async with (
-        httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c,
-        httpx.AsyncClient(timeout=0.5, transport=transport) as remote_c,
-    ):
-        for vendor in ("ollama", "lmstudio", "vllm"):
-            try:
-                url = cfg.base_url(vendor)
-            except ValueError as exc:
-                out.append((vendor, f"misconfigured: {exc}"))
-                continue
-            c = local_c if _is_loopback(url) else remote_c
-            try:
-                r = await c.get(f"{url}/models")
-                out.append((vendor, _local_server_status(r, url)))
-            except Exception:
-                out.append((vendor, f"not running ({url})"))
+    # Loopback servers skip HTTP(S)_PROXY: a proxy cannot reach this
+    # computer's localhost. A malformed proxy environment (for example a
+    # bracketed IPv6 entry in NO_PROXY, which httpx rejects) must not crash
+    # doctor: loopback checks still run, remote ones report not checked.
+    try:
+        remote_c = httpx.AsyncClient(timeout=0.5, transport=transport)
+    except Exception:
+        remote_c = None
+    async with httpx.AsyncClient(timeout=0.5, trust_env=False, transport=transport) as local_c:
+        try:
+            for vendor in ("ollama", "lmstudio", "vllm"):
+                try:
+                    url = cfg.base_url(vendor)
+                except ValueError as exc:
+                    out.append((vendor, f"misconfigured: {exc}"))
+                    continue
+                c = local_c if _is_loopback(url) else remote_c
+                if c is None:
+                    out.append((vendor, f"not checked ({url}): proxy environment is invalid"))
+                    continue
+                try:
+                    r = await c.get(f"{url}/models")
+                    out.append((vendor, _local_server_status(r, url)))
+                except Exception:
+                    out.append((vendor, f"not running ({url})"))
+        finally:
+            if remote_c is not None:
+                await remote_c.aclose()
     return out
 
 
@@ -425,6 +478,14 @@ def doctor_fixes(
         fixes.append(
             "No model is reachable. Set $env:OPENROUTER_API_KEY in PowerShell or start Ollama. "
             "For an offline demo run freefall run --provider fake:demo --text hi"
+        )
+    elif not usable and sys.platform.startswith("linux"):
+        fixes.append(
+            "No model is reachable. Set a key in this terminal, for example "
+            "export OPENROUTER_API_KEY=... and then run freefall --text with your request "
+            "(the default model is OpenRouter; FREEFALL_PROVIDER picks another, "
+            "FREEFALL_DECIDER=local avoids needing a second key). "
+            "Or start Ollama for a local model. Offline demo, no key: freefall demo"
         )
     elif not usable:
         fixes.append(
@@ -607,24 +668,33 @@ def _port_open(host: str, port: int) -> bool:
 def cmd_doctor(args) -> int:
     cfg = _config_from_args(args)
     print(f"freefall {__version__} doctor\n")
-    print("Permissions (granted to the app that runs this terminal):")
+    if sys.platform.startswith("linux"):
+        print("Session and permissions:")
+    else:
+        print("Permissions (granted to the app that runs this terminal):")
     perms = _perm_checks()
     for name, status, why in perms:
         print(f"  {name:<17} {status:<14} {why}")
-    try:
-        from .capture.displays import cursor_position, list_displays
+    if sys.platform.startswith("linux"):
+        # The Rust client owns capture on Linux; the brain cannot list
+        # displays here (and must not try the macOS Quartz path).
+        print("\nDisplays: chosen in the portal picker on Wayland; the X11 client reports them at run time")
+    else:
+        try:
+            from .capture.displays import cursor_position, list_displays
 
-        print("\nDisplays:")
-        unit = "px" if sys.platform == "win32" else "pt"
-        for d in list_displays():
-            main = " main" if d.is_main else ""
-            print(
-                f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) {d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
-            )
-        cx, cy = cursor_position()
-        print(f"  cursor at ({cx:.0f},{cy:.0f})")
-    except Exception as exc:
-        print(f"\nDisplays: error {exc}")
+            print("\nDisplays:")
+            unit = "px" if sys.platform == "win32" else "pt"
+            for d in list_displays():
+                main = " main" if d.is_main else ""
+                print(
+                    f"  id {d.display_id}{main}: origin ({d.x:.0f},{d.y:.0f}) "
+                    f"{d.width_pt:.0f}x{d.height_pt:.0f} {unit} @{d.scale:g}x"
+                )
+            cx, cy = cursor_position()
+            print(f"  cursor at ({cx:.0f},{cy:.0f})")
+        except Exception as exc:
+            print(f"\nDisplays: error {exc}")
     print("\nProvider keys (env var names only, values never printed):")
     for vendor in (
         "openai",
@@ -645,12 +715,12 @@ def cmd_doctor(args) -> int:
     for vendor, status in local:
         print(f"  {vendor:<18} {status}")
     print(f"\nConfigured: provider={cfg.provider} decider={cfg.decider} stt={cfg.stt}")
-    selection = (None, None) if sys.platform == "win32" else app_selection()
+    selection = (None, None) if sys.platform != "darwin" else app_selection()
     for line in selected_key_report(cfg, *selection):
         print(line)
     brain_up = _port_open("127.0.0.1", 8765)
-    if sys.platform == "win32":
-        how = "start with freefall serve"
+    if sys.platform == "win32" or sys.platform.startswith("linux"):
+        how = "the freefall command starts one by itself"
     else:
         how = "Freefall.app starts one by itself; by hand: freefall serve"
     print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else f"not running ({how})"))
@@ -665,11 +735,14 @@ def cmd_doctor(args) -> int:
                 failed_pings.append(spec)
     point_line, point_fix = pointer_check(cfg)
     print(f"Pointer lane: {point_line}")
-    voice_line, voice_fix = voice_check(cfg)
+    if sys.platform.startswith("linux"):
+        voice_line, voice_fix = "not in the Linux client yet (text only, --text)", None
+    else:
+        voice_line, voice_fix = voice_check(cfg)
     print(f"Voice (speech-to-text): {voice_line}")
     plan_line, plan_fix = chatgpt_plan_check(cfg)
     print(f"ChatGPT plan: {plan_line}")
-    print("Agent CLIs signed in on this Mac (their own status command only):")
+    print("Agent CLIs signed in on this computer (their own status command only):")
     for line in agent_accounts_check():
         print(f"  {line}")
     keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
@@ -688,7 +761,10 @@ def cmd_doctor(args) -> int:
     for note in doctor_notes(cfg):
         print(f"\nNote: {note}")
     if not fixes:
-        print('\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"')
+        if sys.platform.startswith("linux"):
+            print('\nAll good. Try a safe dry run: freefall --text "open the Downloads folder"')
+        else:
+            print('\nAll good. Try a safe dry run: freefall run --text "open the Downloads folder"')
     else:
         print(f"\nTo fix ({len(fixes)}):")
         for i, fix in enumerate(fixes, 1):
@@ -1252,7 +1328,7 @@ class _ExactArgs(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     p = _ExactArgs(
         prog="freefall",
-        description="Voice-and-screen computer-use agent for macOS and Windows",
+        description="Voice-and-screen computer-use agent for macOS, Windows and Linux",
     )
     p.add_argument("--version", action="version", version=f"freefall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)

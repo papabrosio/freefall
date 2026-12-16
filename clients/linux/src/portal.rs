@@ -42,9 +42,21 @@ pub fn request_path(unique_name: &str, token: &str) -> String {
 pub fn response(code: u32) -> Result<(), String> {
     match code {
         0 => Ok(()),
-        1 => Err("the user cancelled the portal dialog".into()),
+        1 => Err(CANCELLED.into()),
         _ => Err("the portal request failed".into()),
     }
+}
+
+/// The exact cancellation error `response` returns for code 1.
+pub const CANCELLED: &str = "the user cancelled the portal dialog";
+
+/// Whether a failed `SelectSources` (asked with an embedded cursor) is worth
+/// asking again without `cursor_mode`. Some backends do not offer an embedded
+/// cursor and fail the request; a user who cancelled the picker (KDE shows it
+/// again on retry) must not be re-prompted, and a timeout or a portal that
+/// went away will not be fixed by asking again either.
+pub fn retry_without_cursor(err: &str) -> bool {
+    err != CANCELLED && !err.contains("did not answer") && !err.contains("went away")
 }
 
 /// One PipeWire stream the portal started.
@@ -223,6 +235,14 @@ mod tests {
         assert!(response(0).is_ok());
         assert!(response(1).unwrap_err().contains("cancelled"));
         assert!(response(2).is_err());
+        // Cancelling the KDE picker must not re-prompt; a backend that
+        // refuses the embedded cursor is asked again without it.
+        assert!(!retry_without_cursor(&response(1).unwrap_err()));
+        assert!(!retry_without_cursor(
+            "the portal did not answer SelectSources within 120 s"
+        ));
+        assert!(!retry_without_cursor("the portal went away"));
+        assert!(retry_without_cursor("the portal request failed"));
         assert_eq!(source_type(true), SOURCE_WINDOW);
         let monitor = Stream {
             node: 40,

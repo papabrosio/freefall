@@ -12,6 +12,8 @@ make test-linux         # Linux crate only
 make check-linux        # type-check the Linux backends for x86_64 Linux from any OS (rustup target)
 make e2e-linux          # Linux only: real backends against Xvfb, at-spi2-core and GTK windows
 make appimage-linux     # Linux x86_64 only: AppImage with the bundled brain (never published)
+make deb-linux          # Linux x86_64 only: .deb for Ubuntu/Kubuntu 24.04+26.04 (never published)
+make check-deb-linux    # check the .deb: metadata, contents, extracted --help/demo
 make build-clients      # release binaries
 ```
 
@@ -47,7 +49,7 @@ freefall-linux [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--
 | Private mode (fail closed) | the target's own window pixmaps (Composite) on a black frame; windows by `_NET_WM_PID` plus /proc start time; a window shows only after Damage reports the app redrew all of it since its pixmap was made (first redirect, map, resize) | ScreenCast portal, window source (the compositor streams that one window) |
 | Accessibility (Private mode only) | AT-SPI over zbus, only connections whose pid (and start time) is the target, checked again for every bus name met while walking; password text never read; full-screen runs never touch AT-SPI | same |
 | Background mode | AT-SPI Action (a press-like action only, never "action 0"), EditableText, Component.GrabFocus; pointer and keyboard untouched; coordinate input refused | same |
-| Drive mode | XTest (refused while the user holds a modifier) | RemoteDesktop portal |
+| Drive mode | XTest code exists but the headless client refuses drive until its consent flow exists | RemoteDesktop portal code exists, same refusal |
 | Esc twice | XInput2 raw events; XTest input is tagged as the agent's | GlobalShortcuts portal stop shortcut (default Super+Esc), stops everything at once; counts only when the compositor reports the keys it bound |
 
 Background mode needs a working stop monitor: without one (no XInput2, or a
@@ -69,15 +71,24 @@ What has run where:
   parsing, target resolution, the stop-monitor rule) is unit-tested;
   `make check-linux` type-checks and clippy-checks all Linux code except the
   `pipewire` module.
-- Real Linux (Ubuntu 24.04, Xvfb, throwaway machine): `scripts/e2e.sh`
-  passes, and `pw.rs` type-checks against libpipewire. The Wayland portals
-  at runtime have not run; the AppImage script has run there (see the PR).
+- Real Linux in CI (Ubuntu 24.04 and 26.04): `scripts/e2e.sh` against Xvfb,
+  the PipeWire build, the AppImage and .deb builds, apt-installing the .deb,
+  and the packaged `demo`/`doctor`/`--help`. The primary target is Kubuntu
+  26.04, KDE Plasma on Wayland (xdg-desktop-portal-kde ScreenCast,
+  GlobalShortcuts Super+Esc, PipeWire frames); that portal path is
+  unit-tested but still needs live KDE hardware reports — do not claim
+  otherwise. Cancelling the portal picker does not re-prompt.
 - Wayland Private mode: the portal does not say which process owns the
   window the user picked, so the binding is the user's pick in the dialog.
 
 The AppImage script remaps build paths in the binary (`--remap-path-prefix`),
 drops pip's `direct_url.json`, and fails if the home or repo path appears in
-the client, the brain or its metadata.
+the client, the brain or its metadata. The .deb (`packaging/build-deb.sh`)
+reuses that bundled tree under `/usr/lib/freefall` with a `/usr/bin/freefall`
+launcher and installs `ai.freefall.app.desktop` (the portal app id) plus
+its icon; build it on Ubuntu 24.04 so the glibc floor stays there, and the
+same package installs on 26.04. The packaged entry point also provides
+`freefall demo` (offline, scripted model, fake screen) and `freefall doctor`.
 
 Dependencies are pinned exactly in `Cargo.toml` and fixed with checksums in
 `Cargo.lock`; build with `--locked`. Add one only pinned, with a reason.

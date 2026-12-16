@@ -2,9 +2,10 @@
 //! (frames from PipeWire), RemoteDesktop input for drive mode, and the
 //! GlobalShortcuts stop shortcut.
 //!
-//! Never run on real Linux by its author: cross-checked from macOS. Needs a
-//! portal backend (GNOME, KDE, wlroots, Hyprland) and, for frames, the
-//! `pipewire` feature.
+//! Needs a portal backend (KDE, GNOME, wlroots, Hyprland) and, for frames,
+//! the `pipewire` feature. The X11 path is exercised in CI under Xvfb; this
+//! Wayland portal path is unit-tested but still needs real-desktop testing
+//! (KDE Plasma Wayland is the primary target of the Linux fork).
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -153,7 +154,10 @@ impl Portal {
         o.insert("types", Value::from(portal::source_type(private)));
         o.insert("multiple", Value::from(false));
         o.insert("cursor_mode", Value::from(portal::CURSOR_EMBEDDED));
-        if self.request(SC, "SelectSources", &token, &(&handle, o)).is_err() {
+        if let Err(err) = self.request(SC, "SelectSources", &token, &(&handle, o)) {
+            if !portal::retry_without_cursor(&err) {
+                return Err(err);
+            }
             // Some backends do not offer an embedded cursor: ask without it.
             let token = self.token();
             let mut o = Options::new();

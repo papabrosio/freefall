@@ -7,8 +7,9 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml"><img src="https://github.com/walidboulanouar/freefall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/papabrosio/freefall/actions/workflows/ci.yml"><img src="https://github.com/papabrosio/freefall/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/Kubuntu%2026.04%20%7C%20Ubuntu%2024.04%2B-77216F?logo=ubuntu&logoColor=white" alt="Kubuntu 26.04, Ubuntu 24.04 or later">
   <img src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple" alt="macOS 14 or later">
 </p>
 
@@ -18,12 +19,92 @@
   <img src="assets/freefall-hook-talk-small.gif" alt="Freefall in motion: you say what you want, and the Freefall companion flies to the right spot on screen and does it." width="420">
 </p>
 
-Freefall is a voice and screen agent for macOS that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
+Freefall is a voice and screen agent that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
 
-## Install
+> **This fork ([papabrosio/freefall](https://github.com/papabrosio/freefall)) is the Linux build.** It finishes the Linux client from upstream [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) (MIT, all credit there) for **Kubuntu 26.04 LTS with KDE Plasma on Wayland** first, and Ubuntu/Kubuntu 24.04 LTS too. For macOS and Windows downloads, use the upstream releases linked below.
 
-macOS 14 or later on Apple silicon; Intel Macs are not supported ([see below](#intel-mac)). Windows and Linux are in preview: a Windows MSI (not signed yet) and a Linux AppImage are on the [releases page](https://github.com/walidboulanouar/freefall/releases).
+## Install on Linux (Kubuntu / Ubuntu)
 
+**Which download?** The `.deb` is the easy one on Kubuntu/Ubuntu: it installs the `freefall` command, a menu entry, and pulls in the portal/PipeWire/AT-SPI pieces it needs. The AppImage is one file with no install, for other distros or trying it first. Both bundle the brain and its Python; you need no Python, Rust or compiler.
+
+<p>
+  <a href="https://github.com/papabrosio/freefall/releases/latest/download/Freefall-linux-amd64.deb"><img src="https://img.shields.io/badge/Download-Freefall%20.deb%20(Kubuntu%2FUbuntu)-77216F?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Download Freefall .deb for Kubuntu/Ubuntu"></a>
+  <a href="https://github.com/papabrosio/freefall/releases/latest/download/Freefall-linux-x86_64.AppImage"><img src="https://img.shields.io/badge/Download-Freefall%20AppImage-333?style=for-the-badge&logo=linux&logoColor=white" alt="Download Freefall AppImage"></a>
+</p>
+
+**.deb (recommended on Kubuntu/Ubuntu 26.04 or 24.04, amd64):**
+
+```bash
+sudo apt install ./Freefall-linux-amd64.deb
+freefall demo     # offline demo: scripted model, fake screen, no key
+freefall doctor   # checks your session, keys and model in plain words
+```
+
+**AppImage (x86_64):**
+
+```bash
+chmod +x Freefall-linux-x86_64.AppImage
+./Freefall-linux-x86_64.AppImage demo
+./Freefall-linux-x86_64.AppImage doctor
+```
+
+The AppImage uses your system's PipeWire library, portal and AT-SPI (all present on a stock Kubuntu). If it will not start, see [Linux troubleshooting](#linux-troubleshooting). Or install the AppImage in one line (it checks the SHA-256 before installing anything, no sudo):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/papabrosio/freefall/main/docs/install.sh | sh
+```
+
+### First real run
+
+Freefall needs a model. The default is OpenRouter; keys come from environment variables only (never stored in config, no KDE Wallet yet):
+
+```bash
+export OPENROUTER_API_KEY=...        # your key
+export FREEFALL_DECIDER=local        # offline safety checker, no second key
+freefall --text "open the Downloads folder"
+```
+
+That is a **dry run** — the default. Freefall plans steps on your real screen and shows where it would act, and clicks nothing. On KDE Wayland, KDE first shows its screen-sharing picker: pick the screen (or, with `--private`, one window) you want to share. The picker appears on every run for now; cancelling it cancels the run.
+
+When a dry run looks right:
+
+```bash
+freefall --mode background --text "open the Downloads folder"
+```
+
+Background mode acts through accessibility (press/type/focus on real elements) without moving your pointer, and still asks before anything that sends, deletes, pays or enters credentials. **Stop it any time:** Super+Esc on Wayland (you confirm that shortcut in KDE's dialog the first time), Esc twice on X11, or Ctrl+C in the terminal. If the stop shortcut cannot bind, acting modes refuse to run and only dry-run/guide work — that is deliberate.
+
+Useful variations:
+
+```bash
+freefall --private firefox --text "find the downloads button"   # share one app only
+freefall --mode guide --text "where is the settings button?"    # explain, never act
+FREEFALL_PROVIDER=ollama:llama3.2 freefall --text "hi"          # local model via Ollama
+freefall --help
+```
+
+Config lives in `~/.config/freefall/config.toml` (provider, decider and friends; `FREEFALL_PROVIDER` / `FREEFALL_DECIDER` override it). What leaves your computer is decided by the model you pick: screen frames and your request go to that provider, or nowhere with a local model or the demo. Password fields are never read. See [What leaves your computer](#what-leaves-your-computer).
+
+### Linux known limits (honest list)
+
+- **Text only for now.** The Linux client has no microphone/voice input and no on-screen drawing or companion window (those are macOS features today). You type `--text`.
+- **No Drive mode yet.** The headless client refuses `--mode drive` until its consent flow exists. Dry-run, guide and background are the Linux modes.
+- **Wayland:** one screen/window per run (no multi-monitor full screen), the sharing picker shows every run (no remembered permission yet), and in Private mode KDE does not tell Freefall which process owns the window you picked — pick the same app you named with `--private`. Element coordinates from AT-SPI can be off on Wayland even when element actions work.
+- **Private/Background** need AT-SPI: restart the target app after starting Freefall if its element list is empty; Chromium/Electron apps may need `--force-renderer-accessibility`.
+- Built and tested in CI on Ubuntu 24.04 and 26.04 (X11 end-to-end under Xvfb, packaging, install, demo, doctor). Real KDE Plasma Wayland hardware testing is still being collected — reports from Kubuntu 26.04 are especially welcome in this fork's issues.
+
+### Linux troubleshooting
+
+- **Check your session:** `echo $XDG_SESSION_TYPE $XDG_CURRENT_DESKTOP` should say `wayland KDE` on Kubuntu 26.04. Run Freefall from your graphical login, not SSH or a TTY.
+- **No picker, black screen, or “no frame from the compositor”:** you need the KDE portal backend, not just the GTK one: `sudo apt install xdg-desktop-portal xdg-desktop-portal-kde pipewire wireplumber`, then check `systemctl --user status pipewire wireplumber xdg-desktop-portal`. The `.deb` already depends/recommends these.
+- **“Background mode needs a way to stop the agent”:** the Super+Esc stop shortcut did not bind. Look in System Settings > Shortcuts, confirm `XDG_CURRENT_DESKTOP=KDE`, and make sure `ai.freefall.app.desktop` is installed (the `.deb` installs it). Dry-run and guide still work meanwhile.
+- **Empty element list in Private mode:** install `at-spi2-core` (the `.deb` depends on it), start Freefall first, then restart the target app so it exposes its accessibility tree.
+- **AppImage will not start:** `libpipewire-0.3.so.0: cannot open` means `sudo apt install libpipewire-0.3-0t64`. A `libfuse.so.2` error means an old FUSE setup: run it with `--appimage-extract-and-run`, or `sudo apt install libfuse2t64` (that is the package name on Ubuntu/Kubuntu 24.04 and 26.04).
+- **“No model is reachable”:** set a key as above, or run `freefall demo` to prove the install works with no key at all.
+
+## Install on macOS and Windows (upstream)
+
+macOS 14 or later on Apple silicon; Intel Macs are not supported ([see below](#intel-mac)). Windows is an upstream preview (MSI, not signed yet). Both are on the [upstream releases page](https://github.com/walidboulanouar/freefall/releases).
 <p>
   <a href="https://github.com/walidboulanouar/freefall/releases/latest/download/Freefall-macOS.dmg"><img src="https://img.shields.io/badge/Download-Freefall%20for%20macOS-black?style=for-the-badge&logo=apple" alt="Download Freefall for macOS (DMG)"></a>
 </p>
@@ -396,7 +477,7 @@ Measured from the end of speech to feedback, the first action and the first answ
 |---|---|---|---|
 | Open source | Yes, MIT | No | No (an old MIT snapshot exists) |
 | Models | Any: OpenAI, Anthropic, Gemini, OpenRouter, local | OpenAI only | Chosen by the vendor |
-| Platforms | macOS; Windows and Linux in preview | macOS | macOS and Windows |
+| Platforms | macOS; Linux (Kubuntu/Ubuntu, this fork); Windows in preview | macOS | macOS and Windows |
 | Price | Free, you pay your model usage | ChatGPT Pro, from $100 a month | Free tier, $20 and $100 plans |
 
 Details for other products as of December 2026.
@@ -488,7 +569,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **The app says it cannot find its brain.** Run `make app` in the Freefall folder (it records where the brain lives), then click Retry. `make doctor` explains anything else that is missing.
 
-**Windows or Linux?** In preview. Freefall runs on macOS 14 or later, and v0.2.0 adds a Windows preview (an MSI installer, not signed yet) and a Linux preview (an AppImage for X11 and Wayland), on the [releases page](https://github.com/walidboulanouar/freefall/releases). Both still need more testing on real machines, so expect rough edges and please report what you find.
+**Windows or Linux?** Linux is this fork's focus: a `.deb` and an AppImage for Kubuntu 26.04 (KDE Plasma Wayland) and Ubuntu/Kubuntu 24.04, X11 and Wayland — see [Install on Linux](#install-on-linux-kubuntu--ubuntu) and the honest [known limits](#linux-known-limits-honest-list). Windows is an upstream preview (MSI, not signed yet) and macOS 14 or later is upstream's main platform, both on the [upstream releases page](https://github.com/walidboulanouar/freefall/releases). Real-desktop Linux reports are welcome in this fork's issues.
 
 <a id="intel-mac"></a>**Intel Mac?** Not supported in v0.2.0, and not tested. `Freefall-macOS.dmg` is built for Apple silicon only. A source install (`make app`) stops at the `cryptography` package: since version 49 it ships no ready-made wheel for Intel Macs, so pip builds it, which needs a Rust toolchain and OpenSSL 3 (macOS only has LibreSSL). Freefall does not pin an older `cryptography` because those versions have known security advisories. To try anyway, at your own risk: install Rust with [rustup](https://rustup.rs) and OpenSSL 3 (for example Homebrew's `openssl@3` formula), then run `export OPENSSL_DIR="$(brew --prefix openssl@3)"` and `make app` (the [cryptography install docs](https://cryptography.io/en/latest/installation/#building-cryptography-on-macos) have the details). Other parts may still not work on an Intel Mac.
 

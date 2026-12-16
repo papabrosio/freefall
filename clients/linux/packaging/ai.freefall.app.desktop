@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Freefall
+GenericName=Computer-use agent
+Comment=Talk or type, and Freefall acts on your screen with your chosen model. Dry-run by default.
+Exec=freefall
+Icon=ai.freefall.app
+Terminal=true
+Categories=Utility;Accessibility;
+Keywords=agent;automation;accessibility;screen;voice;
+StartupNotify=false

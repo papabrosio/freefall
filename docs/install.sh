@@ -7,7 +7,9 @@
 # https://github.com/walidboulanouar/freefall, checks it against SHA256SUMS from the same release, copies
 # Freefall.app to /Applications (or ~/Applications when /Applications is not
 # writable), clears the download quarantine flag on that app only, and opens it.
-# Linux: puts the AppImage in ~/.local/bin/freefall after the same check.
+# Linux: puts the AppImage from the Linux fork (papabrosio/freefall,
+# Kubuntu/Ubuntu build) in ~/.local/bin/freefall after the same check.
+# On Kubuntu/Ubuntu the .deb from that fork's releases is recommended.
 # Windows: prints the MSI link.
 #
 # A checksum that is missing or does not match stops the script before
@@ -21,6 +23,7 @@
 set -eu
 
 REPO='walidboulanouar/freefall'
+LINUX_REPO='papabrosio/freefall'
 DMG_NAME=Freefall-macOS.dmg
 APPIMAGE_NAME=Freefall-linux-x86_64.AppImage
 MSI_NAME=Freefall-windows-x64.msi
@@ -44,15 +47,15 @@ cleanup() {
   if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
 }
 
-release_base() {
+release_base() { # repo slug
   if [ -n "${FREEFALL_RELEASE_URL:-}" ]; then
     BASE=${FREEFALL_RELEASE_URL%/}
     return
   fi
-  case "$REPO" in
+  case "$1" in
     *'{{'*) fail "this is the unrendered template of the installer; use the one-liner from the README" ;;
   esac
-  BASE="https://github.com/$REPO/releases/latest/download"
+  BASE="https://github.com/$1/releases/latest/download"
 }
 
 # fetch <url> <file>: HTTPS only (file:// for a local mirror), redirects HTTPS only.
@@ -156,7 +159,7 @@ install_linux() {
   mv "$TMP/$APPIMAGE_NAME" "$DEST/freefall" || fail "could not write $DEST/freefall"
   say "Installed $DEST/freefall"
   case ":$PATH:" in
-    *":$DEST:"*) say "Run: freefall" ;;
+    *":$DEST:"*) say "Run: freefall demo  (then: freefall doctor)" ;;
     *) say "Run: $DEST/freefall (or add $DEST to your PATH)" ;;
   esac
 }
@@ -165,12 +168,12 @@ main() {
   trap cleanup EXIT
   trap 'exit 130' INT TERM
   command -v curl >/dev/null 2>&1 || fail "curl not found"
-  release_base
   os=${FREEFALL_OS:-$(uname -s)}
   case "$os" in
-    Darwin | darwin) install_macos ;;
-    Linux | linux) install_linux ;;
+    Darwin | darwin) release_base "$REPO"; install_macos ;;
+    Linux | linux) release_base "$LINUX_REPO"; install_linux ;;
     MINGW* | MSYS* | CYGWIN* | Windows* | windows)
+      release_base "$REPO"
       say "On Windows, download and run the installer:"
       say "  $BASE/$MSI_NAME"
       say "Check it against $BASE/$SUMS_NAME"
